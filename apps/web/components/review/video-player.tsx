@@ -27,7 +27,12 @@ import { useHlsVideo } from "@/hooks/use-hls-video";
 import { useMediaQuery, MEDIA_SM } from "@/hooks/use-media-query";
 import { useReview } from "./review-provider";
 import { ProgressBar } from "./progress-bar";
-import type { Comment } from "@/types";
+import { ImmersiveView } from "./immersive-view";
+import { PROJECTIONS, loadProjection, saveProjection, type Projection } from "@/lib/immersive";
+import type { Comment, MediaFile } from "@/types";
+
+const PROJECTION_ORDER: Projection[] = ["flat", ...(Object.keys(PROJECTIONS) as Projection[])];
+const projectionLabel = (p: Projection) => (p === "flat" ? "Flat" : PROJECTIONS[p].label);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -51,6 +56,8 @@ interface VideoPlayerProps {
   compareComments?: Comment[];
   /** Called whenever the audio source toggles between 'primary' and 'compare' */
   onAudioSourceChange?: (source: 'primary' | 'compare') => void;
+  /** Whether the viewer may save the projection (360°, 180°…) as the version's default for everyone. */
+  canSetProjection?: boolean;
 }
 
 // ─── Video frame constraint ──────────────────────────────────────────────────
@@ -155,15 +162,16 @@ export function VideoPlayer({
   compareVersionNumber,
   compareComments = [],
   onAudioSourceChange,
+  canSetProjection = false,
 }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [compareStreamUrl, setCompareStreamUrl] = useState<string | null>(null);
   const [loop, setLoop] = useState(false);
 
-  const { isDrawingMode, timeFormat, setTimeFormat, setPlayheadTime, currentVersion } =
+  const { isDrawingMode, timeFormat, setTimeFormat, setPlayheadTime, currentVersion, setCurrentVersion } =
     useReviewStore();
-  const { registerPauseHandler, registerTogglePlayHandler } = useReview();
+  const { registerPauseHandler, registerTogglePlayHandler, refetchVersions } = useReview();
   const [timeFormatOpen, setTimeFormatOpen] = useState(false);
   // The media's own width/height ratio, used to size the stage on a portrait
   // phone. 16/9 until `loadedmetadata` lands, so nothing jumps in the common
@@ -239,9 +247,51 @@ export function VideoPlayer({
     }
   }
 
+  const versionId = currentVersion?.id;
+  const projectionKey = versionId ?? assetId;
+  const videoFile = currentVersion?.files?.find((f) => f.file_type === "video");
+  const savedProjection: Projection = videoFile?.projection ?? "flat";
+  // This browser's own view choice; null follows the version's saved projection.
+  const [projectionOverride, setProjectionOverride] = useState<Projection | null>(null);
+  useEffect(() => setProjectionOverride(loadProjection(projectionKey)), [projectionKey]);
+  const projection = projectionOverride ?? savedProjection;
+  const setProjection = useCallback(
+    (p: Projection) => {
+      setProjectionOverride(p === savedProjection ? null : p);
+      saveProjection(projectionKey, p, savedProjection);
+    },
+    [projectionKey, savedProjection],
+  );
+  const [savingProjection, setSavingProjection] = useState(false);
+  const canSaveProjection =
+    canSetProjection && !!videoFile && !compareVersionId && projection !== savedProjection;
+  const saveProjectionForEveryone = async () => {
+    if (!currentVersion || !videoFile) return;
+    setSavingProjection(true);
+    try {
+      const updated = await api.put<MediaFile>(
+        `/assets/${assetId}/versions/${currentVersion.id}/projection`,
+        { projection },
+      );
+      setCurrentVersion({
+        ...currentVersion,
+        files: currentVersion.files?.map((f) => (f.id === updated.id ? updated : f)),
+      });
+      saveProjection(projectionKey, projection, projection);
+      setProjectionOverride(null);
+      void refetchVersions();
+    } catch {
+      /* the button stays, so the owner can retry */
+    } finally {
+      setSavingProjection(false);
+    }
+  };
+  const cycleProjection = () =>
+    setProjection(PROJECTION_ORDER[(PROJECTION_ORDER.indexOf(projection) + 1) % PROJECTION_ORDER.length]);
+  const immersive = projection !== "flat" && !compareVersionId ? projection : null;
+
   // Load the stream URL — reset immediately on asset OR version change so the old
   // video doesn't keep playing while the new URL is being fetched.
-  const versionId = currentVersion?.id;
   useEffect(() => {
     // Guard against a superseded fetch: rapid version switching starts overlapping
     // requests, and without this a slower earlier response could land last and leave
@@ -638,10 +688,14 @@ export function VideoPlayer({
               className={cn(
                 "absolute inset-0 w-full h-full object-contain",
                 isDrawingMode ? "pointer-events-none" : "",
+                immersive && "opacity-0",
               )}
               playsInline
               preload="metadata"
             />
+            {immersive && (
+              <ImmersiveView videoRef={videoRef} projection={immersive} onTogglePlay={togglePlay} />
+            )}
             {isLoading && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="w-10 h-10 border-4 border-white/20 border-t-white rounded-full animate-spin" />
@@ -652,7 +706,7 @@ export function VideoPlayer({
                 <p className="text-red-400 text-sm">{error}</p>
               </div>
             )}
-            {overlay && (
+            {overlay && !immersive && (
               <VideoFrameConstraint videoRef={videoRef}>
                 {overlay}
               </VideoFrameConstraint>
@@ -987,6 +1041,24 @@ export function VideoPlayer({
                         {isMuted || volume === 0 ? 'Unmute' : 'Mute'}
                         {isMuted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                       </button>
+                      {!compareVersionId && (
+                        <button
+                          onClick={cycleProjection}
+                          className="flex h-11 w-full items-center justify-between px-3 text-[13px] text-text-secondary hover:bg-bg-hover transition-colors"
+                        >
+                          View
+                          <span className="truncate pl-2 text-text-tertiary">{projectionLabel(projection)}</span>
+                        </button>
+                      )}
+                      {canSaveProjection && (
+                        <button
+                          onClick={() => { void saveProjectionForEveryone(); setOverflowOpen(false); }}
+                          disabled={savingProjection}
+                          className="flex h-11 w-full items-center px-3 text-[13px] text-accent hover:bg-bg-hover transition-colors"
+                        >
+                          Save view as default
+                        </button>
+                      )}
                       {qualityLevels.length > 0 && (
                         <button
                           onClick={() => setQualityListOpen(true)}
@@ -1004,6 +1076,31 @@ export function VideoPlayer({
                 </div>
               )}
             </div>
+          )}
+          {!compact && !compareVersionId && (
+            <select
+              value={projection}
+              onChange={(e) => setProjection(e.target.value as Projection)}
+              className="bg-transparent text-text-secondary text-xs border border-border rounded px-1.5 py-1 cursor-pointer shrink-0 hover:text-text-primary transition-colors"
+              aria-label="Projection"
+              title="Projection"
+            >
+              {PROJECTION_ORDER.map((p) => (
+                <option key={p} value={p} className="bg-bg-secondary">
+                  {projectionLabel(p)}
+                </option>
+              ))}
+            </select>
+          )}
+          {!compact && canSaveProjection && (
+            <button
+              onClick={saveProjectionForEveryone}
+              disabled={savingProjection}
+              className="shrink-0 rounded border border-accent/50 px-1.5 py-1 text-xs text-accent hover:bg-accent/10 transition-colors disabled:opacity-50"
+              title="Make this the default view of this version for everyone"
+            >
+              Save as default
+            </button>
           )}
           {/* Quality selector (in the overflow menu when compact) */}
           {!compact && qualityLevels.length > 0 && (

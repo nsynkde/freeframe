@@ -9,6 +9,8 @@ class TranscodeJob:
     input_s3_key: str
     output_s3_prefix: str
     qualities: list[str] = field(default_factory=lambda: ["1080p", "720p", "360p"])
+    # The ladder for a source whose metadata marks it 360°/180°; None keeps `qualities`.
+    immersive_qualities: Optional[list[str]] = None
     # Called with an integer 0-100 as the transcode advances. Optional so other
     # backends need not implement it, and so callers that don't care pay nothing.
     # Implementations must treat it as best-effort: a raising callback must not
@@ -58,6 +60,7 @@ class TranscodeResult:
     width: Optional[int] = None
     height: Optional[int] = None
     fps: Optional[float] = None
+    projection: Optional[str] = None
 
 @dataclass
 class VideoMetadata:
@@ -72,6 +75,8 @@ class VideoMetadata:
     # for one -- has to ask this instead. None when it cannot be established,
     # which is a real outcome and not an error: see parse_probe_metadata.
     video_duration_seconds: Optional[float] = None
+    # 360/180 layout read from spherical metadata ("360", "180-sbs", ...); None for flat or unknown.
+    projection: Optional[str] = None
 
 class BaseTranscoder(ABC):
     @abstractmethod

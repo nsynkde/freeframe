@@ -18,7 +18,7 @@ from ..models.folder import Folder
 from ..models.share import AssetShare, ShareLink, ShareLinkItem, SharePermission, ShareLinkActivity, ShareActivityAction
 from ..models.activity import ActivityLog, ActivityAction
 from ..models.branding import ProjectBranding
-from ..models.asset import AssetVersion, AssetType, MediaFile, ProcessingStatus
+from ..models.asset import AssetVersion, AssetType, FileType, MediaFile, ProcessingStatus
 from ..models.comment import Comment, COMMENT_TREE_MAX_DEPTH
 from ..schemas.share import (
     DirectShareCreate,
@@ -1770,4 +1770,11 @@ def get_share_asset_versions(
         # Version history hidden — expose only the latest ready version.
         versions = versions[:1]
 
-    return versions
+    projections = dict(db.query(MediaFile.version_id, MediaFile.projection).filter(
+        MediaFile.version_id.in_([v.id for v in versions]),
+        MediaFile.file_type == FileType.video,
+    ).all()) if versions else {}
+    return [
+        ShareAssetVersionItem.model_validate(v).model_copy(update={"projection": projections.get(v.id)})
+        for v in versions
+    ]

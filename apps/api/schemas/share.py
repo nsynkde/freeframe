@@ -202,6 +202,7 @@ class ShareAssetVersionItem(BaseModel):
     version_number: int
     processing_status: str
     created_at: datetime
+    projection: Optional[str] = None
     model_config = {"from_attributes": True}
 
 

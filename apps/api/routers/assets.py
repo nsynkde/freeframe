@@ -13,7 +13,7 @@ from ..models.project import Project, ProjectMember, ProjectRole
 from ..models.share import AssetShare
 from ..models.activity import Mention, Notification, NotificationType
 from ..models.comment import Comment, COMMENT_TREE_MAX_DEPTH
-from ..schemas.asset import AssetResponse, AssetVersionResponse, AssetUpdate, StreamUrlResponse, MediaFileResponse, DownloadOption
+from ..schemas.asset import AssetResponse, AssetVersionResponse, AssetUpdate, StreamUrlResponse, MediaFileResponse, DownloadOption, ProjectionUpdate
 from ..schemas.notification import AssignmentUpdate
 from ..services.permissions import require_project_role, require_project_visible, require_asset_access, can_access_asset
 from ..services.s3_service import generate_presigned_get_url, build_download_filename
@@ -315,6 +315,38 @@ def delete_asset(
     require_project_role(db, asset.project_id, current_user, ProjectRole.editor)
     asset.deleted_at = datetime.now(timezone.utc)
     db.commit()
+
+
+@router.put("/assets/{asset_id}/versions/{version_id}/projection", response_model=MediaFileResponse)
+def set_version_projection(
+    asset_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: ProjectionUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Set how a video version is displayed (flat, 360, 180, stereo layout) for everyone."""
+    asset = db.query(Asset).filter(Asset.id == asset_id, Asset.deleted_at.is_(None)).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    require_project_role(db, asset.project_id, current_user, ProjectRole.editor)
+    media_file = (
+        db.query(MediaFile)
+        .join(AssetVersion, AssetVersion.id == MediaFile.version_id)
+        .filter(
+            AssetVersion.id == version_id,
+            AssetVersion.asset_id == asset_id,
+            AssetVersion.deleted_at.is_(None),
+            MediaFile.file_type == FileType.video,
+        )
+        .first()
+    )
+    if not media_file:
+        raise HTTPException(status_code=404, detail="Video version not found")
+    media_file.projection = body.projection
+    db.commit()
+    db.refresh(media_file)
+    return media_file
 
 
 @router.get("/assets/{asset_id}/versions", response_model=list[AssetVersionResponse])

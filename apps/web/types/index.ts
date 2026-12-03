@@ -1,3 +1,5 @@
+import type { Projection } from "@/lib/immersive";
+
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
 export type AssetType = "image" | "image_carousel" | "audio" | "video";
@@ -169,6 +171,8 @@ export interface MediaFile {
   height: number | null;
   duration_seconds: number | null;
   fps: number | null;
+  /** 360/180 layout from the file's metadata or set by an editor; null shows flat. */
+  projection?: Projection | null;
   sequence_order: number | null;
   created_at: string;
 }

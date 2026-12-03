@@ -249,10 +249,12 @@ export function useVideoPlayer(
           height: level.height,
           bitrate: level.bitrate,
           // Named by the short side, as the ladder sizes a rung: a portrait
-          // 1080x1920 level is 1080p (#452).
-          label: level.height
-            ? `${Math.min(level.width || level.height, level.height)}p`
-            : `${Math.round(level.bitrate / 1000)}kbps`,
+          // 1080x1920 level is 1080p (#452). A 2:1 equirect shows its size: 3840x1920 is 4K, not 1920p.
+          label: !level.height
+            ? `${Math.round(level.bitrate / 1000)}kbps`
+            : level.width >= 2 * level.height
+              ? `${level.width}×${level.height}`
+              : `${Math.min(level.width || level.height, level.height)}p`,
         }))
         setQualityLevels(levels)
         setCurrentQuality(-1) // wait for the first active rung

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **360° and 180° video.** Equirectangular videos, mono or stereo (top/bottom or side by side), play as a sphere you can look around by dragging, by moving a phone, or in a VR headset through WebXR. First-order ambisonic audio can be played as spatial audio that turns with the view. The projection is read from the file's spherical metadata on upload; owners and editors can save a different one as the default for everyone, and anyone can switch their own view. Share links open in the saved projection. (#3)
+- **`TRANSCODER_IMMERSIVE_QUALITIES`** (default `2160p,1080p,720p`) is the ladder for videos whose metadata marks them 360° or 180°. It is measured by the frame's long side, so a 3840x1920 equirect gets a 4K rendition.
+
+### Upgrade notes
+- **One migration.** `adb6c8db2832` adds the nullable `media_files.projection` column. Videos uploaded earlier are not re-detected and open flat until an owner or editor saves a projection.
+
 ## [1.21.0] - 2026-10-24
 
 Folder uploads and a project settings page. Drop a folder, or choose Upload folder, and its files upload with the folder tree recreated; a project's owner now edits its details, members and share page branding on one settings page, and every kind of share link shows the project's logo, colour and footer. The web app moves to Next.js 16 and React 19, leaving the Next.js 14 line, which no longer gets security fixes (see Security). This release also adds settings for the S3 storage class and the audio bitrate of review streams, transcodes portrait video at its own size, and carries fixes to uploads, compare, invites, sign-in and production logging.
