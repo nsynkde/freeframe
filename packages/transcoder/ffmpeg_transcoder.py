@@ -217,6 +217,43 @@ def video_track_seconds(data: dict, stream: dict) -> Optional[float]:
     return None
 
 
+_STEREO_LAYOUTS = {"side by side": "-sbs", "top and bottom": "-tb"}
+
+
+def detect_projection(stream: dict) -> Optional[str]:
+    """The 360/180 layout a stream's spherical metadata describes, or None.
+
+    Reads the side data ffprobe exports from Spherical Video V1 (XML) and V2
+    (`sv3d`/`st3d`) alike. Coverage comes from the projection bounds where the
+    file has them; DaVinci Resolve writes V1 with no crop fields, so otherwise
+    one eye's shape decides: a square eye is 180 degrees, a 2:1 eye is 360.
+    """
+    spherical = stereo = None
+    for side_data in stream.get("side_data_list") or []:
+        kind = side_data.get("side_data_type")
+        if kind == "Spherical Mapping":
+            spherical = side_data
+        elif kind == "Stereo 3D":
+            stereo = side_data
+    projection = str((spherical or {}).get("projection", ""))
+    if "equirectangular" not in projection:
+        return None
+    layout = _STEREO_LAYOUTS.get(str((stereo or {}).get("type", "")), "")
+    width, height = int(stream.get("width") or 0), int(stream.get("height") or 0)
+    if not width or not height:
+        return None
+    if projection == "half equirectangular":
+        span = 180
+    elif any(spherical.get(k) for k in ("bound_left", "bound_right")):
+        cropped = (int(spherical.get("bound_left") or 0) + int(spherical.get("bound_right") or 0)) / 2**32
+        span = 180 if cropped > 0.25 else 360
+    else:
+        eye_w = width / 2 if layout == "-sbs" else width
+        eye_h = height / 2 if layout == "-tb" else height
+        span = 180 if eye_w / eye_h < 1.5 else 360
+    return f"{span}{layout}"
+
+
 def parse_probe_metadata(data: dict) -> Optional[VideoMetadata]:
     """Parse ffprobe JSON into the metadata persisted by v1.5.
 
@@ -258,6 +295,7 @@ def parse_probe_metadata(data: dict) -> Optional[VideoMetadata]:
         height=int(stream.get("height") or 0),
         fps=fps,
         video_duration_seconds=video_track_seconds(data, stream),
+        projection=detect_projection(stream),
     )
 
 
@@ -619,6 +657,25 @@ def rung_height(name: str) -> int:
     clip is a 1080p source (#452).
     """
     return int(QUALITY_MAP[name][0].split(":")[1])
+
+
+def immersive_ladder(requested: list[str], width: int, height: int) -> tuple[list[str], dict[str, str]]:
+    """Rungs for a 360°/180° frame, measured by its long side: 3840x1920 is 4K, not 1920p.
+
+    The top rung is kept at the source's own size when the source falls between rungs.
+    """
+    targets = {q: QUALITY_MAP[q][0] for q in requested}
+    long_side = max(width, height)
+    kept = [q for q in requested if rung_width(q) <= long_side]
+    top = max(requested, key=rung_height)
+    if top not in kept and long_side > max((rung_width(q) for q in kept), default=0):
+        kept = [q for q in requested if q == top or q in kept]
+        targets[top] = f"{width}:{height}"
+    return kept, targets
+
+
+def rung_width(name: str) -> int:
+    return int(QUALITY_MAP[name][0].split(":")[0])
 
 
 def parse_qualities(raw: str | None) -> list[str]:
@@ -2021,7 +2078,9 @@ class FFmpegTranscoder(BaseTranscoder):
             # Guarded here as well as at the configuration boundary: this is the
             # line that turns an unrecognised name into `split=0`, and a job can
             # reach it from any caller, not only from the configured default.
-            requested = [q for q in job.qualities if q in QUALITY_MAP] or list(DEFAULT_QUALITIES)
+            immersive = bool(meta and meta.projection and job.immersive_qualities)
+            ladder = job.immersive_qualities if immersive else job.qualities
+            requested = [q for q in ladder if q in QUALITY_MAP] or list(DEFAULT_QUALITIES)
             source_height = (meta.height if meta else 0) or 0
             source_width = (meta.width if meta else 0) or 0
 
@@ -2032,6 +2091,8 @@ class FFmpegTranscoder(BaseTranscoder):
             # What each rung scales to. Its own nominal size, except for the one
             # kept below; either is turned to the frame's shape by rung_box().
             scale_targets = {q: QUALITY_MAP[q][0] for q in requested}
+            if immersive:
+                qualities, scale_targets = immersive_ladder(requested, source_width, source_height)
             if not qualities and requested:
                 # Never emit an empty ladder: keep the smallest requested rung,
                 # clamped to the source instead of scaled up to its nominal
@@ -2628,6 +2689,7 @@ class FFmpegTranscoder(BaseTranscoder):
                 width=(meta.width or None) if meta else None,
                 height=(meta.height or None) if meta else None,
                 fps=(meta.fps or None) if meta else None,
+                projection=meta.projection if meta else None,
             )
 
         except Exception as e:

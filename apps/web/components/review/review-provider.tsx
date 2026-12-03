@@ -203,7 +203,7 @@ export function ReviewProvider({
             created_by: "",
             created_at: v.created_at,
             deleted_at: null,
-            files: [],
+            files: v.projection ? [{ version_id: v.id, file_type: "video", projection: v.projection }] : [],
           })) as AssetVersion[];
           setVersions(mapped);
           if (mapped.length > 0) setCurrentVersion(mapped[0]);

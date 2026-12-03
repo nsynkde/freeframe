@@ -94,3 +94,14 @@ def test_2160p_is_a_rung_but_not_part_of_the_default():
 
 def test_2160p_sorts_to_the_top_of_the_ladder():
     assert parse_qualities("360p,2160p,1080p") == ["2160p", "1080p", "360p"]
+
+
+def test_immersive_ladder_measures_the_long_side():
+    from packages.transcoder.ffmpeg_transcoder import immersive_ladder
+
+    ladder = ["2160p", "1080p", "720p"]
+    assert immersive_ladder(ladder, 7680, 3840)[0] == ladder
+    assert immersive_ladder(ladder, 3840, 1920)[0] == ladder
+    kept, targets = immersive_ladder(ladder, 2880, 1440)
+    assert kept == ladder and targets["2160p"] == "2880:1440"
+    assert immersive_ladder(ladder, 1280, 640)[0] == ["720p"]

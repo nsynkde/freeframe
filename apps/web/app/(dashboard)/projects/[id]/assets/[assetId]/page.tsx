@@ -451,6 +451,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
             compareVersionId={compareVersionId}
             currentVersionNumber={currentVersion?.version_number}
             compareVersionNumber={compareVersion?.version_number}
+            canSetProjection={currentRole === 'owner' || currentRole === 'editor'}
             overlay={
               <>
                 <AnnotationOverlay key={focusedCommentId ?? 'none'} />

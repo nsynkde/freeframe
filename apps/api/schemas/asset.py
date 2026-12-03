@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from ..models.asset import AssetType, AssetStatus, ProcessingStatus, FileType
 from ..models.activity import NotificationType
 
@@ -19,8 +19,16 @@ class MediaFileResponse(BaseModel):
     height: Optional[int]
     duration_seconds: Optional[float]
     fps: Optional[float]
+    projection: Optional[str] = None
     sequence_order: Optional[int]
     model_config = {"from_attributes": True}
+
+
+Projection = Literal["flat", "360", "360-tb", "360-sbs", "180", "180-tb", "180-sbs"]
+
+
+class ProjectionUpdate(BaseModel):
+    projection: Optional[Projection]
 
 class AssetVersionResponse(BaseModel):
     id: uuid.UUID

@@ -104,6 +104,8 @@ class MediaFile(Base):
     height: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     duration_seconds: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     fps: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # "flat", "360", "360-tb", "360-sbs", "180", "180-tb" or "180-sbs"; NULL = not known, shown flat.
+    projection: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     sequence_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

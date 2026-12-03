@@ -174,6 +174,7 @@ def _process_video(
         input_s3_key=media_file.s3_key_raw,
         output_s3_prefix=output_prefix,
         qualities=parse_qualities(settings.transcoder_qualities),
+        immersive_qualities=parse_qualities(settings.transcoder_immersive_qualities),
         progress_cb=_on_progress,
         final_attempt=final_attempt,
     )
@@ -211,6 +212,9 @@ def _process_video(
         media_file.height = result.height
     if result.fps:
         media_file.fps = result.fps
+    # Metadata only fills the default; a projection the owner already chose stays.
+    if result.projection and media_file.projection is None:
+        media_file.projection = result.projection
     db.flush()
 
 

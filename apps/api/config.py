@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     # ask for more than the source has: a ladder left empty that way builds its
     # smallest rung at the source's own size.
     transcoder_qualities: str = "1080p,720p,360p"
+    # The ladder for videos whose metadata marks them 360°/180°, measured by the frame's long side.
+    transcoder_immersive_qualities: str = "2160p,1080p,720p"
 
     # Maximum size (bytes) for a single uploaded file. 0 = unlimited (no per-file cap).
     # Note: S3 multipart still caps effective size at ~10,000 parts x chunk size.
